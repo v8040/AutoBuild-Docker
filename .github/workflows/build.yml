@@ -1,0 +1,107 @@
+name: "Build Docker images"
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "Select the project"
+        required: false
+        type: choice
+        options:
+          - all
+          - derper
+          - jupyterhub
+          - jupyterlab
+          - sharelatex
+        default: all
+
+jobs:
+  Prepare:
+    name: "Plan"
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: "Checkout"
+        uses: actions/checkout@main
+
+      - name: "Initialize runner"
+        uses: ./.github/actions/init-runner
+
+      - name: "Generate plan"
+        id: matrix
+        uses: ./.github/actions/build-plan
+        with:
+          project: ${{ inputs.project }}
+
+  Build:
+    name: "Build ${{ matrix.project }}"
+    if: github.event.repository.owner.id == github.event.sender.id
+    needs: Prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.Prepare.outputs.matrix) }}
+
+    steps:
+      - name: "Checkout"
+        uses: actions/checkout@main
+
+      - name: "Initialize runner"
+        uses: ./.github/actions/init-runner
+
+      - name: "Set up QEMU"
+        uses: docker/setup-qemu-action@master
+
+      - name: "Set up Buildx"
+        uses: docker/setup-buildx-action@master
+
+      - name: "Log in to Docker Hub"
+        uses: docker/login-action@master
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: "Log in to GHCR"
+        uses: docker/login-action@master
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: "Fetch resources"
+        if: matrix.project != 'jupyterhub' && matrix.project != 'derper'
+        uses: ./.github/actions/fetch-resources
+        with:
+          project: ${{ matrix.project }}
+          url_jovyan: ${{ secrets.URL_JOVYAN }}
+          url_fonts: ${{ secrets.URL_FONTS }}
+
+      - name: "Extract metadata"
+        uses: docker/metadata-action@master
+        with:
+          images: |
+            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.project }}
+            ghcr.io/${{ github.repository_owner }}/${{ matrix.project }}
+          tags: |
+            type=raw,value=latest
+
+      - name: "Build image"
+        uses: docker/build-push-action@master
+        with:
+          context: ${{ matrix.project }}
+          file: ${{ matrix.project }}/Dockerfile
+          push: true
+          platforms: ${{ matrix.project == 'sharelatex' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
+          tags: ${{ env.DOCKER_METADATA_OUTPUT_TAGS }}
+          labels: ${{ env.DOCKER_METADATA_OUTPUT_LABELS }}
+
+      - name: "Clean up workflow runs"
+        if: always()
+        uses: ophub/delete-releases-workflows@main
+        with:
+          delete_releases: false
+          delete_workflows: true
+          workflows_keep_day: 2
+          gh_token: ${{ secrets.GITHUB_TOKEN }}

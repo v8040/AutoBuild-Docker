@@ -1,0 +1,70 @@
+name: "Mirror images to TCR"
+
+on:
+  workflow_dispatch:
+
+env:
+  IMAGE_LIST_FILE: "images.txt"
+  TCR_REGISTRY: "ccr.ccs.tencentyun.com"
+
+jobs:
+  Sync:
+    name: "Mirror"
+    if: github.event.repository.owner.id == github.event.sender.id
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: "Checkout"
+        uses: actions/checkout@main
+
+      - name: "Initialize runner"
+        uses: ./.github/actions/init-runner
+
+      - name: "Log in to Docker Hub"
+        uses: docker/login-action@master
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: "Log in to GHCR"
+        uses: docker/login-action@master
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: "Log in to TCR"
+        uses: docker/login-action@master
+        with:
+          registry: ${{ env.TCR_REGISTRY }}
+          username: ${{ secrets.TCR_USERNAME }}
+          password: ${{ secrets.TCR_TOKEN }}
+
+      - name: "Resolve Docker auth"
+        id: auth
+        uses: ./.github/actions/resolve-auth
+
+      - name: "Resolve image list"
+        uses: ./.github/actions/resolve-images
+        with:
+          image_list_file: ${{ env.IMAGE_LIST_FILE }}
+          image_list_url: ${{ secrets.IMAGE_LIST_URL }}
+          auth_file: ${{ steps.auth.outputs.auth_file }}
+
+      - name: "Sync images"
+        uses: ./.github/actions/sync-images
+        with:
+          file_path: ${{ env.IMAGE_LIST_FILE }}
+          target_registry: ${{ env.TCR_REGISTRY }}
+          target_namespace: ${{ secrets.TCR_NAMESPACE }}
+          auth_file: ${{ steps.auth.outputs.auth_file }}
+
+      - name: "Clean up workflow runs"
+        if: always()
+        uses: ophub/delete-releases-workflows@main
+        with:
+          delete_releases: false
+          delete_workflows: true
+          workflows_keep_day: 2
+          gh_token: ${{ secrets.GITHUB_TOKEN }}

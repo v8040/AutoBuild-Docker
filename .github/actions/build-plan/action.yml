@@ -1,0 +1,29 @@
+name: "Build plan"
+description: "Resolve selected projects and generate build matrix"
+
+inputs:
+  project:
+    required: false
+    default: "all"
+
+outputs:
+  matrix:
+    description: "Build matrix JSON"
+    value: ${{ steps.plan.outputs.matrix }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: "Generate plan"
+      id: plan
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project }}
+      run: |
+        # shellcheck disable=SC2153
+        if [[ "$PROJECT" = 'all' ]]; then
+          PROJECTS=$(find . -maxdepth 2 -name Dockerfile -not -path './.git/*' | sed 's|./||;s|/Dockerfile||' | jq -R -s -c '{project: split("\n")[:-1]}')
+        else
+          PROJECTS=$(jq -cn --arg p "$PROJECT" '{project: [$p]}')
+        fi
+        echo "matrix=$PROJECTS" >>"$GITHUB_OUTPUT"

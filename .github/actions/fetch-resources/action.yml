@@ -1,0 +1,36 @@
+name: "Fetch resources"
+description: "Fetch optional build resources for the selected project"
+
+inputs:
+  project:
+    required: true
+  url_jovyan:
+    required: false
+    default: ""
+  url_fonts:
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: "Download resources"
+      shell: bash
+      working-directory: ${{ github.workspace }}/${{ inputs.project }}
+      env:
+        PROJECT: ${{ inputs.project }}
+        URL_JOVYAN: ${{ inputs.url_jovyan }}
+        URL_FONTS: ${{ inputs.url_fonts }}
+      run: |
+        case "$PROJECT" in
+        'jupyterlab')
+          git clone -q --depth=1 https://github.com/ohmybash/oh-my-bash.git opt/oh-my-bash
+          git clone -q --depth=1 https://github.com/ohmyzsh/ohmyzsh.git opt/oh-my-zsh
+          git clone -q --depth=1 https://github.com/zsh-users/zsh-syntax-highlighting.git opt/oh-my-zsh/custom/plugins/zsh-syntax-highlighting
+          git clone -q --depth=1 https://github.com/zsh-users/zsh-autosuggestions.git opt/oh-my-zsh/custom/plugins/zsh-autosuggestions
+          curl -fsSL "$URL_JOVYAN" | tar -xJf - -C .
+          ;;
+        'sharelatex')
+          curl -fsSL "$URL_FONTS" | tar -xJf - -C .
+          ;;
+        esac

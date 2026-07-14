@@ -1,0 +1,18 @@
+name: "Resolve Docker auth"
+description: "Resolve Docker auth config path"
+
+outputs:
+  auth_file:
+    description: "Path to Docker auth config"
+    value: ${{ steps.auth.outputs.auth_file }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: "Resolve auth file"
+      id: auth
+      shell: bash
+      run: |
+        AUTH_FILE="${DOCKER_CONFIG:-$HOME}/config.json"
+        [[ -f "$AUTH_FILE" ]] || AUTH_FILE="$HOME/.docker/config.json"
+        echo "auth_file=$AUTH_FILE" >>"$GITHUB_OUTPUT"

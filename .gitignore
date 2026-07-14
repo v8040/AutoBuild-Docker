@@ -1,0 +1,17 @@
+*
+!*/
+
+!/.gitignore
+!/AGENTS.md
+!/README.md
+!/LICENSE
+!/images.txt
+!/.github/runner/Dockerfile
+!/.github/runner/compose.yaml
+!/.github/runner/entrypoint.sh
+
+!/.github/actions/*/action.yml
+!/.github/workflows/*.yml
+!/*/Dockerfile
+!/*/compose.yaml
+!/*/verify.sh

@@ -1,0 +1,60 @@
+name: "Sync images"
+description: "Copy images to target registry with skopeo"
+
+inputs:
+  file_path:
+    required: true
+  target_registry:
+    required: true
+  target_namespace:
+    required: true
+  auth_file:
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: "Sync images"
+      shell: bash
+      env:
+        FILE_PATH: ${{ inputs.file_path }}
+        TARGET_REGISTRY: ${{ inputs.target_registry }}
+        TARGET_NAMESPACE: ${{ inputs.target_namespace }}
+        AUTH_FILE: ${{ inputs.auth_file }}
+      run: |
+        if [[ ! -f "$FILE_PATH" ]]; then
+          echo "::error::Image list file '$FILE_PATH' not found"
+          exit 1
+        fi
+        if [[ -z "$TARGET_NAMESPACE" ]]; then
+          echo '::error::Secret TCR_NAMESPACE is empty or not configured'
+          exit 1
+        fi
+        TOTAL_IMAGES=$(grep -cv '^[[:space:]]*$' "$FILE_PATH" || true)
+        CURRENT=0
+        PASSED=0
+        FAILED=0
+        START_TIME=$(date +%s)
+        echo "Starting sync of $TOTAL_IMAGES image(s) to $TARGET_REGISTRY/$TARGET_NAMESPACE"
+        while read -r FULL_SRC TARGET_NAME || [[ -n "$FULL_SRC" ]]; do
+          if [[ -z "$FULL_SRC" ]]; then continue; fi
+          CURRENT=$((CURRENT + 1))
+          DEST_URL="$TARGET_REGISTRY/$TARGET_NAMESPACE/$TARGET_NAME"
+          echo "[$CURRENT/$TOTAL_IMAGES] Syncing: $FULL_SRC -> $DEST_URL"
+          if skopeo copy --quiet --all --authfile "$AUTH_FILE" "docker://$FULL_SRC" "docker://$DEST_URL"; then
+            PASSED=$((PASSED + 1))
+            echo '  OK'
+          else
+            FAILED=$((FAILED + 1))
+            echo "::error::Failed to sync $FULL_SRC"
+          fi
+        done <"$FILE_PATH"
+        END_TIME=$(date +%s)
+        DURATION=$((END_TIME - START_TIME))
+        echo "Total: $TOTAL_IMAGES"
+        echo "Synced: $PASSED"
+        echo "Failed: $FAILED"
+        printf 'Duration: %dm%ds\n' $((DURATION / 60)) $((DURATION % 60))
+        if [[ "$FAILED" -gt 0 ]]; then
+          exit 1
+        fi

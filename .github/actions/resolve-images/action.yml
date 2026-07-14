@@ -1,0 +1,86 @@
+name: "Resolve image list"
+description: "Normalize, deduplicate and resolve image list"
+
+inputs:
+  image_list_file:
+    required: true
+  image_list_url:
+    required: false
+    default: ""
+  auth_file:
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: "Resolve images"
+      shell: bash
+      env:
+        IMAGE_LIST_FILE: ${{ inputs.image_list_file }}
+        IMAGE_LIST_URL: ${{ inputs.image_list_url }}
+        AUTH_FILE: ${{ inputs.auth_file }}
+      run: |
+        TOTAL=0
+        DUPLICATES=0
+        REDIRECTS=0
+        touch "$IMAGE_LIST_FILE"
+        # shellcheck disable=SC2183
+        if [[ -s "$IMAGE_LIST_FILE" ]]; then printf '%s\n' >>"$IMAGE_LIST_FILE"; fi
+        if [[ -n "$IMAGE_LIST_URL" ]]; then
+          REMOTE_COUNT=0
+          if curl -sSfL "$IMAGE_LIST_URL" -o remote_images.txt; then
+            REMOTE_COUNT=$(grep -cv '^[[:space:]]*\(#\|$\)' remote_images.txt || true)
+            cat remote_images.txt >>"$IMAGE_LIST_FILE"
+            echo "Loaded $REMOTE_COUNT image(s) from remote list"
+          else
+            echo '::warning::Remote image list unavailable'
+          fi
+        fi
+        CLEAN_FILE='staging_images.txt'
+        touch "$CLEAN_FILE"
+        declare -A VISITED_TARGETS
+        while read -r LINE || [[ -n "$LINE" ]]; do
+          LINE="${LINE#"${LINE%%[![:space:]]*}"}"
+          LINE="${LINE%"${LINE##*[![:space:]]}"}"
+          if [[ -z "$LINE" ]] || [[ "$LINE" == \#* ]]; then continue; fi
+          TOTAL=$((TOTAL + 1))
+          read -r SRC_IMAGE CUSTOM_TARGET <<<"$LINE"
+          FIRST_PART="${SRC_IMAGE%%/*}"
+          if [[ "$SRC_IMAGE" != *'/'* ]]; then
+            FULL_SRC="docker.io/library/$SRC_IMAGE"
+          elif [[ "$FIRST_PART" != *'.'* && "$FIRST_PART" != *':'* && "$FIRST_PART" != 'localhost' ]]; then
+            FULL_SRC="docker.io/$SRC_IMAGE"
+          else
+            FULL_SRC="$SRC_IMAGE"
+          fi
+          if [[ -n "$CUSTOM_TARGET" ]]; then
+            TARGET_NAME="$CUSTOM_TARGET"
+          else
+            TARGET_NAME="${FULL_SRC##*/}"
+          fi
+          if [[ -n "${VISITED_TARGETS[$TARGET_NAME]}" ]]; then
+            DUPLICATES=$((DUPLICATES + 1))
+            echo "Skipping duplicate: $TARGET_NAME (from $SRC_IMAGE)"
+            continue
+          fi
+          VISITED_TARGETS["$TARGET_NAME"]=1
+          RESOLVED_SRC="$FULL_SRC"
+          if [[ "$FULL_SRC" == docker.io/* ]]; then
+            REL_PATH="${FULL_SRC#docker.io/}"
+            if [[ "$REL_PATH" != library/* ]]; then
+              GHCR_CANDIDATE="ghcr.io/$REL_PATH"
+              if skopeo inspect --authfile "$AUTH_FILE" --no-tags "docker://$GHCR_CANDIDATE" &>/dev/null; then
+                RESOLVED_SRC="$GHCR_CANDIDATE"
+                REDIRECTS=$((REDIRECTS + 1))
+                echo "Redirecting: $FULL_SRC -> $GHCR_CANDIDATE"
+              fi
+            fi
+          fi
+          printf '%s\n' "$RESOLVED_SRC $TARGET_NAME" >>"$CLEAN_FILE"
+        done <"$IMAGE_LIST_FILE"
+        mv "$CLEAN_FILE" "$IMAGE_LIST_FILE"
+        FINAL=$(grep -cv '^[[:space:]]*$' "$IMAGE_LIST_FILE" || true)
+        echo "Input lines: $TOTAL"
+        echo "Duplicates skipped: $DUPLICATES"
+        echo "GHCR redirected: $REDIRECTS"
+        echo "Final images: $FINAL"
