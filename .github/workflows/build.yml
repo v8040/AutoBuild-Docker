@@ -9,6 +9,7 @@ on:
         type: choice
         options:
           - all
+          - bentopdf
           - derper
           - jupyterhub
           - jupyterlab
@@ -71,7 +72,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: "Fetch resources"
-        if: matrix.project != 'jupyterhub' && matrix.project != 'derper'
+        if: matrix.project != 'jupyterhub' && matrix.project != 'derper' && matrix.project != 'bentopdf'
         uses: ./.github/actions/fetch-resources
         with:
           project: ${{ matrix.project }}
@@ -96,6 +97,12 @@ jobs:
           platforms: ${{ matrix.project == 'sharelatex' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
           tags: ${{ env.DOCKER_METADATA_OUTPUT_TAGS }}
           labels: ${{ env.DOCKER_METADATA_OUTPUT_LABELS }}
+
+      - name: "Verify image"
+        if: matrix.project == 'bentopdf'
+        env:
+          IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/bentopdf:latest
+        run: bash bentopdf/verify.sh
 
       - name: "Clean up workflow runs"
         if: always()
