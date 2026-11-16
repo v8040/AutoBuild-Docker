@@ -2,6 +2,15 @@ name: "Mirror images to TCR"
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Select the runner"
+        required: false
+        type: choice
+        options:
+          - github-hosted
+          - self-hosted
+        default: github-hosted
 
 env:
   IMAGE_LIST_FILE: "images.txt"
@@ -11,13 +20,14 @@ jobs:
   Sync:
     name: "Mirror"
     if: github.event.repository.owner.id == github.event.sender.id
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","linux","tcr-sync"]' || '["ubuntu-latest"]') }}
 
     steps:
       - name: "Checkout"
         uses: actions/checkout@main
 
       - name: "Initialize runner"
+        if: runner.environment == 'github-hosted'
         uses: ./.github/actions/init-runner
 
       - name: "Log in to Docker Hub"
