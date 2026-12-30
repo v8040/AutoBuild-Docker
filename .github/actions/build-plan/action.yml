@@ -22,7 +22,7 @@ runs:
       run: |
         # shellcheck disable=SC2153
         if [[ "$PROJECT" = 'all' ]]; then
-          PROJECTS=$(find . -maxdepth 2 -name Dockerfile -not -path './.git/*' | sed 's|./||;s|/Dockerfile||' | jq -R -s -c '{project: split("\n")[:-1]}')
+          PROJECTS=$(find . -maxdepth 2 -name Dockerfile -not -path './.git/*' -not -path './sharelatex/*' | sed 's|./||;s|/Dockerfile||' | jq -R -s -c '{project: split("\n")[:-1]}')
         else
           PROJECTS=$(jq -cn --arg p "$PROJECT" '{project: [$p]}')
         fi

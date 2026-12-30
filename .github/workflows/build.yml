@@ -13,7 +13,7 @@ on:
           - derper
           - jupyterhub
           - jupyterlab
-          - sharelatex
+          # - sharelatex
         default: all
 
 jobs:
